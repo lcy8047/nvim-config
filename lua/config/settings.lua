@@ -68,4 +68,45 @@ vim.opt.clipboard:append { 'unnamed', 'unnamedplus' }
 -- }
 
 -- nvim-tree
-vim.keymap.set('n', '<C-B>', ':NvimTreeToggle<CR>')
+vim.keymap.set('n', '<C-N>', ':NvimTreeToggle<CR>')
+
+-- diagnostic: 다른 줄은 줄 끝에 짧게, 커서 줄은 아래에 전체 메시지
+-- virtual_lines는 메시지를 '\n' 단위로 나눠 그리므로, 창 너비에 맞춰 '\n'을 넣어 줄바꿈한다.
+local function wrap_diagnostic(diagnostic)
+  local msg = diagnostic.code and (diagnostic.code .. ": " .. diagnostic.message) or diagnostic.message
+  local win = vim.api.nvim_get_current_win()
+  local textoff = vim.fn.getwininfo(win)[1].textoff -- sign/number column 너비
+  -- 6: virtual_lines가 메시지 앞에 붙이는 "└──── " 너비
+  local width = vim.api.nvim_win_get_width(win) - textoff - diagnostic.col - 6 - 1
+  width = math.max(width, 30)
+
+  local out = {}
+  for para in (msg .. "\n"):gmatch("(.-)\n") do
+    local line = ""
+    for word in para:gmatch("%S+") do
+      if line ~= "" and vim.fn.strdisplaywidth(line .. " " .. word) > width then
+        table.insert(out, line)
+        line = word
+      else
+        line = (line == "") and word or (line .. " " .. word)
+      end
+    end
+    table.insert(out, line)
+  end
+  return table.concat(out, "\n")
+end
+
+vim.diagnostic.config({
+  virtual_text = { current_line = false },
+  virtual_lines = { current_line = true, format = wrap_diagnostic },
+})
+
+-- LSP: definition을 제공하는 server가 붙은 buffer에서만 gd를 LSP definition으로 바꾼다.
+vim.api.nvim_create_autocmd("LspAttach", {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    if client and client:supports_method("textDocument/definition") then
+      vim.keymap.set("n", "gd", vim.lsp.buf.definition, { buffer = args.buf, desc = "LSP definition" })
+    end
+  end,
+})
